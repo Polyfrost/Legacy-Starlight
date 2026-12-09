@@ -20,7 +20,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class StarLightInterface {
@@ -50,8 +49,7 @@ public final class StarLightInterface {
 
     private final Map<Long, Set<BlockPos>> changedBlocks = new LinkedHashMap<>();
 
-    private final ReentrantLock engineLock = new ReentrantLock();
-    private final AtomicInteger queuedWorkerChanges = new AtomicInteger();
+    private final ReentrantLock engineLock = new ReentrantLock(true);
     private boolean applyUpdatesNow;
 
     private final Map<Long, WorldChunk> trackedChunks = new ConcurrentHashMap<>();
@@ -327,22 +325,7 @@ public final class StarLightInterface {
             return;
         }
 
-        if (this.queuedWorkerChanges.get() != 0 || !this.engineLock.tryLock()) {
-            this.queuedWorkerChanges.incrementAndGet();
-            WORKER.execute(() -> {
-                this.engineLock.lock();
-                try {
-                    this.propagateChangesNow(tasks);
-                } catch (final Throwable thr) {
-                    LOGGER.error("Failed to propagate light changes", thr);
-                } finally {
-                    this.engineLock.unlock();
-                    this.queuedWorkerChanges.decrementAndGet();
-                }
-            });
-            return;
-        }
-
+        this.engineLock.lock();
         this.applyUpdatesNow = true;
         try {
             this.propagateChangesNow(tasks);
