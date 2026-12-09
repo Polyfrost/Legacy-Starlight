@@ -20,6 +20,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 
 public final class StarLightInterface {
 
@@ -47,6 +49,10 @@ public final class StarLightInterface {
     private final BlockStarLightEngine blockEngine;
 
     private final Map<Long, Set<BlockPos>> changedBlocks = new LinkedHashMap<>();
+
+    private final ReentrantLock engineLock = new ReentrantLock();
+    private final AtomicInteger queuedWorkerChanges = new AtomicInteger();
+    private boolean applyUpdatesNow;
 
     private final Map<Long, WorldChunk> trackedChunks = new ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<WorldChunk> litChunks = new ConcurrentLinkedQueue<>();
@@ -247,10 +253,13 @@ public final class StarLightInterface {
             if (this.trackedChunks.get(key) != chunk) {
                 return;
             }
+            this.engineLock.lock();
             try {
                 this.lightChunkNow(chunk);
             } catch (final Throwable thr) {
                 LOGGER.error("Failed to light chunk " + chunk.chunkX + ", " + chunk.chunkZ, thr);
+            } finally {
+                this.engineLock.unlock();
             }
             this.litChunks.add(chunk);
         });
@@ -269,7 +278,7 @@ public final class StarLightInterface {
         if (!this.world.isClient || sectionY < 0 || sectionY > 15) {
             return;
         }
-        if (this.async) {
+        if (this.async && !this.applyUpdatesNow) {
             this.updatedSections.add(new int[] { sectionX, sectionY, sectionZ });
         } else {
             this.applyLightUpdate(sectionX, sectionY, sectionZ);
@@ -306,26 +315,58 @@ public final class StarLightInterface {
         return changed ? current : null;
     }
 
+    public void propagateClientChanges() {
+        if (this.changedBlocks.isEmpty()) {
+            return;
+        }
+        final List<Map.Entry<Long, Set<BlockPos>>> tasks = new ArrayList<>(this.changedBlocks.entrySet());
+        this.changedBlocks.clear();
+
+        if (!this.async) {
+            this.propagateChangesNow(tasks);
+            return;
+        }
+
+        if (this.queuedWorkerChanges.get() != 0 || !this.engineLock.tryLock()) {
+            this.queuedWorkerChanges.incrementAndGet();
+            WORKER.execute(() -> {
+                this.engineLock.lock();
+                try {
+                    this.propagateChangesNow(tasks);
+                } catch (final Throwable thr) {
+                    LOGGER.error("Failed to propagate light changes", thr);
+                } finally {
+                    this.engineLock.unlock();
+                    this.queuedWorkerChanges.decrementAndGet();
+                }
+            });
+            return;
+        }
+
+        this.applyUpdatesNow = true;
+        try {
+            this.propagateChangesNow(tasks);
+        } catch (final Throwable thr) {
+            LOGGER.error("Failed to propagate light changes", thr);
+        } finally {
+            this.applyUpdatesNow = false;
+            this.engineLock.unlock();
+        }
+    }
+
     public void propagateChanges() {
+        if (this.world.isClient) {
+            this.propagateClientChanges();
+            if (this.async) {
+                this.applyWorkerResults();
+            }
+            return;
+        }
+
         if (!this.changedBlocks.isEmpty()) {
             final List<Map.Entry<Long, Set<BlockPos>>> tasks = new ArrayList<>(this.changedBlocks.entrySet());
             this.changedBlocks.clear();
-
-            if (this.async) {
-                WORKER.execute(() -> {
-                    try {
-                        this.propagateChangesNow(tasks);
-                    } catch (final Throwable thr) {
-                        LOGGER.error("Failed to propagate light changes", thr);
-                    }
-                });
-            } else {
-                this.propagateChangesNow(tasks);
-            }
-        }
-
-        if (this.async) {
-            this.applyWorkerResults();
+            this.propagateChangesNow(tasks);
         }
     }
 
