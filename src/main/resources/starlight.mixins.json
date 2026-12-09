@@ -13,6 +13,7 @@
   "client": [
     "client.ClientChunkCacheMixin",
     "client.ClientWorldMixin",
+    "client.GameRendererMixin",
     "client.WorldChunkClientMixin"
   ],
   "injectors": {
