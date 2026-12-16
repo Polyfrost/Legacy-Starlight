@@ -10,6 +10,7 @@ import net.minecraft.world.chunk.WorldChunkSection;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -161,14 +162,33 @@ public final class StarLightInterface {
             return;
         }
 
-        for (int z = 0; z < 16; ++z) {
-            for (int x = 0; x < 16; ++x) {
-                final int level = getSkyLightValue(chunk, x, sectionY << 4, z);
-                for (int y = 0; y < 16; ++y) {
-                    sky.set(x, y, z, level);
+        copyNullSkySection(chunk, sectionY, writableData(sky));
+    }
+
+    private static void copyNullSkySection(final WorldChunk chunk, final int sectionY, final byte[] to) {
+        final boolean[] emptinessMap = ((ExtendedChunk)chunk).getSkyEmptinessMap();
+        if (emptinessMap != null) {
+            int highestNonEmpty = -2;
+            for (int currY = 15; currY >= 0; --currY) {
+                if (!emptinessMap[currY]) {
+                    highestNonEmpty = currY;
+                    break;
+                }
+            }
+
+            if (sectionY <= highestNonEmpty) {
+                final SWMRNibbleArray[] nibbles = ((ExtendedChunk)chunk).getSkyNibbles();
+                for (int currY = sectionY + 1; currY <= 16; ++currY) {
+                    final SWMRNibbleArray nibble = nibbles[currY + 1];
+                    if (!nibble.isNullNibbleVisible()) {
+                        nibble.copyVisibleBottomLayerTo(to);
+                        return;
+                    }
                 }
             }
         }
+
+        Arrays.fill(to, (byte)0xFF);
     }
 
     private static byte[] writableData(final ChunkNibbleStorage storage) {
