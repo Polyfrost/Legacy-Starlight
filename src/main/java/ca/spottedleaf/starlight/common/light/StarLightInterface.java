@@ -178,10 +178,8 @@ public final class StarLightInterface {
 
             if (sectionY <= highestNonEmpty) {
                 final SWMRNibbleArray[] nibbles = ((ExtendedChunk)chunk).getSkyNibbles();
-                for (int currY = sectionY + 1; currY <= 16; ++currY) {
-                    final SWMRNibbleArray nibble = nibbles[currY + 1];
-                    if (!nibble.isNullNibbleVisible()) {
-                        nibble.copyVisibleBottomLayerTo(to);
+                for (int currY = sectionY; currY <= 16; ++currY) {
+                    if (nibbles[currY + 1].copyVisibleBottomLayerTo(to)) {
                         return;
                     }
                 }

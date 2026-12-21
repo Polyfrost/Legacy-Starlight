@@ -358,16 +358,20 @@ public final class SWMRNibbleArray {
         }
     }
 
-    public void copyVisibleBottomLayerTo(final byte[] to) {
+    public boolean copyVisibleBottomLayerTo(final byte[] to) {
         synchronized (this) {
+            if (this.isNullNibbleVisible()) {
+                return false;
+            }
             final byte[] visibleBytes = this.storageVisible;
             if (visibleBytes == null) {
                 Arrays.fill(to, (byte)0);
-                return;
+                return true;
             }
             for (int offset = 0; offset < ARRAY_SIZE; offset += 128) {
                 System.arraycopy(visibleBytes, 0, to, offset, 128);
             }
+            return true;
         }
     }
 
